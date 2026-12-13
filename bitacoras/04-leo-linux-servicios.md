@@ -18,7 +18,9 @@
 - [x] **Servicio 1 — Nginx:** Instalado (`nginx 1.28.3`), configurado con portal institucional, probado desde `WIN-CLI01` (`http://srv-linux01.redes2.local`) y capturado (`01` y `02`).
 - [x] **Servicio 2 — Samba:** Instalado (`samba 4.23.6` + `winbind`), integrado con Active Directory (`security = ads`, `ROLE_DOMAIN_MEMBER`), probado desde `WIN-CLI01` (`\\srv-linux01.redes2.local\compartido`) y capturado (`03` y `04`).
 - [x] **Servicio 3 — vsftpd:** Instalado (`vsftpd 3.0.5`), autenticado con Active Directory vía PAM/SSSD, probado desde `WIN-CLI01` (`ftp srv-linux01.redes2.local` con `leo.dev`) y capturado (`05` y `06`).
-- [x] **Verificación de puertos y servicios en `SRV-LINUX01`:** Puertos `21`, `22`, `80`, `139` y `445` en escucha (`LISTEN`), servicios `nginx`, `smbd`, `nmbd`, `winbind`, `vsftpd`, `sssd` y `ssh` en estado `active (running)`, identidades AD (`leo.dev`, `rodri.dev`, `joao.admin`) intactas y captura `07` guardada. *(Pendiente únicamente pruebas offline con Antonio y Snapshot `05-DEMO-FINAL`)*.
+- [x] **Verificación de puertos y servicios en `SRV-LINUX01`:** Puertos `21`, `22`, `80`, `139` y `445` en escucha (`LISTEN`), servicios `nginx`, `smbd`, `nmbd`, `winbind`, `vsftpd`, `sssd` y `ssh` en estado `active (running)`, identidades AD (`leo.dev`, `rodri.dev`, `joao.admin`) intactas y captura `07` guardada.
+- [x] **Pruebas End-to-End Offline y Snapshot `05-DEMO-FINAL`:** Validadas al 100% junto con Antonio en `evidencias/05-pruebas/` (Adaptador 2 NAT desconectado).
+- [x] **Conclusión Individual (20%):** Redactada en `bitacoras/04-leo-conclusion-individual.md` cubriendo los 5 puntos obligatorios de la rúbrica.
 
 ---
 
