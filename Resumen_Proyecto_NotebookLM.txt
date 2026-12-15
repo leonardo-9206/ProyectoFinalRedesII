@@ -1,0 +1,192 @@
+================================================================================
+DOCUMENTO MAESTRO PARA VIDEO EXPLICATIVO (NOTEBOOKLM / GEMINI NOTEBOOK)
+PROYECTO FINAL — ADMINISTRACIÓN E INTEGRACIÓN DE SERVICIOS DE RED (REDES 2 — UAA)
+================================================================================
+
+PROPÓSITO DE ESTE DOCUMENTO:
+Este texto explica de forma clara, completa y didáctica qué es nuestro proyecto final de Administración de Sistemas / Redes 2 (Universidad Autónoma de Aguascalientes), cómo funciona su arquitectura paso a paso, qué implementó cada integrante del equipo, qué problemas técnicos reales resolvimos y qué evidencia demuestra cada imagen del repositorio. Está diseñado para generar un video explicativo claro y fiel a nuestra implementación real.
+
+--------------------------------------------------------------------------------
+1. ¿DE QUÉ TRATA EL PROYECTO? (LA IDEA CENTRAL)
+--------------------------------------------------------------------------------
+En la mayoría de las empresas reales no existe un solo sistema operativo: las computadoras de los empleados y el directorio central de usuarios suelen correr sobre Microsoft Windows (Active Directory), mientras que muchos servidores web, de archivos y de aplicaciones corren sobre Linux por su estabilidad y bajo consumo de recursos.
+
+Si cada servidor tuviera sus propios usuarios y contraseñas locales, la administración sería un caos y un riesgo de seguridad.
+
+Nuestro proyecto resuelve exactamente ese problema empresarial: diseñamos e implementamos una infraestructura de red corporativa heterogénea e interoperable usando 3 máquinas virtuales en Oracle VM VirtualBox, integradas bajo un mismo dominio de Active Directory llamado "redes2.local" (nombre NetBIOS: "REDES2").
+
+El logro principal que demostramos en vivo —operando 100% OFFLINE, sin internet— es que UNA SOLA IDENTIDAD creada en Windows Server permite:
+- Iniciar sesión en una computadora cliente con Windows 10 Pro sujeta a reglas automáticas de seguridad (GPO).
+- Controlar remotamente esa computadora Windows únicamente si el usuario pertenece al grupo autorizado de TI (RDP).
+- Iniciar sesión por consola y SSH en un servidor Linux Ubuntu con autenticación Kerberos, bloqueando automáticamente a usuarios de otros departamentos.
+- Consumir 3 servicios de red alojados en Linux (Página Web Nginx, Carpeta Compartida Samba y Servidor FTP vsftpd) respetando exactamente los mismos usuarios y grupos de Active Directory.
+
+--------------------------------------------------------------------------------
+2. ARQUITECTURA DE RED Y LAS 3 MÁQUINAS VIRTUALES
+--------------------------------------------------------------------------------
+Toda la infraestructura vive en una "Laptop Maestra" (RODONPC) en Oracle VM VirtualBox y opera sobre una red interna privada llamada "intnet-redes2" (segmento 192.168.50.0/24, máscara 255.255.255.0).
+
+ESTRATEGIA DE DOBLE ADAPTADOR (POR QUÉ FUNCIONA 100% OFFLINE):
+- Adaptador 1 (Red Interna "intnet-redes2"): Es el cable privado entre las 3 VMs. Todas tienen IP estática y sin puerta de enlace (gateway vacío) para evitar conflictos de ruteo. Su ÚNICO servidor DNS es el Controlador de Dominio (192.168.50.10).
+- Adaptador 2 (NAT): Se usó únicamente de forma temporal durante la instalación para descargar paquetes (apt). Para las pruebas finales y la demostración en vivo (Snapshot "05-DEMO-FINAL"), el cable virtual del Adaptador 2 está DESCONECTADO en las 3 máquinas, comprobando que toda la red corporativa funciona sin depender del Wi-Fi ni de internet.
+
+LAS 3 MÁQUINAS VIRTUALES REALES:
+1. DC01 (dc01.redes2.local) — Controlador de Dominio
+   - Sistema Operativo: Windows Server 2025 Standard (Desktop Experience)
+   - IP Estática: 192.168.50.10/24 | DNS: 127.0.0.1 y 192.168.50.10
+   - RAM asignada: 2560 MB | Disco: 40 GB
+   - Roles: Active Directory Domain Services (AD DS), DNS Server (zonas directa e inversa) y KDC (Kerberos).
+   - Analogía: Es el "jefe de seguridad y directorio telefónico" de toda la empresa.
+
+2. WIN-CLI01 (win-cli01.redes2.local) — Cliente Windows
+   - Sistema Operativo: Windows 10 Pro (x64, build 19045) — edición Pro obligatoria porque Windows Home no soporta unión a dominio.
+   - IP Estática: 192.168.50.20/24 | DNS Primario: 192.168.50.10
+   - RAM asignada: 2560 MB | Disco: 40 GB
+   - Servicios / Funcionalidades: Políticas de Grupo (GPO) y Escritorio Remoto (RDP) controlado por grupo de AD.
+   - Analogía: Es la computadora de escritorio del empleado dentro de la oficina.
+
+3. SRV-LINUX01 (srv-linux01.redes2.local) — Servidor Linux
+   - Sistema Operativo: Ubuntu Server 26.04.1 LTS (sin interfaz gráfica para máxima eficiencia)
+   - IP Estática: 192.168.50.30/24 | DNS Primario: 192.168.50.10
+   - RAM asignada: 2048 MB | Disco: 25 GB
+   - Integración AD: realmd + sssd + Kerberos + realm permit + chrony (NTP).
+   - Servicios de Red: Nginx (HTTP puerto 80), Samba (SMB/CIFS puertos 139/445) y vsftpd (FTP puerto 21 + pasivo 40000-40100), además de OpenSSH (puerto 22) para demostrar el login AD.
+   - Analogía: Es el cuarto de servidores de la empresa que ofrece servicios a los empleados reconociendo sus credenciales de Windows.
+
+REGLA CRÍTICA DE SINCRONIZACIÓN HORARIA:
+Las 3 máquinas virtuales están configuradas en la zona horaria America/Mexico_City (UTC-06:00) y Ubuntu sincroniza su reloj contra DC01 mediante chrony (NTP). Esto es vital porque el protocolo Kerberos rechaza automáticamente cualquier autenticación si existe un desfase horario mayor a 5 minutos.
+
+POLÍTICA DE SNAPSHOTS (PUNTOS DE RECUPERACIÓN EN VIRTUALBOX):
+1. 01-OS-Base: Sistemas operativos instalados con hostname, hora e IP estática.
+2. 02-AD-Listo: DC01 promovido con AD DS, DNS, OUs, grupos y usuarios.
+3. 03-WinClient-Unido: WIN-CLI01 unido al dominio con GPO y RDP operando.
+4. 04-Linux-Unido-AD: SRV-LINUX01 unido al dominio con SSSD/Kerberos y login SSH validado.
+5. 05-DEMO-FINAL: Los 3 servicios Linux desplegados, 10 pruebas end-to-end aprobadas y Adaptador 2 (NAT) desconectado.
+
+--------------------------------------------------------------------------------
+3. ESTRUCTURA DE ACTIVE DIRECTORY (OUS, GRUPOS Y USUARIOS)
+--------------------------------------------------------------------------------
+Dentro del dominio "redes2.local", organizamos la empresa bajo la Unidad Organizativa raíz "OU=Empresa", dividida en 4 OUs funcionales:
+- OU=TI: Personal de soporte y administradores de sistemas.
+- OU=Desarrollo: Desarrolladores con acceso a servidores y servicios Linux.
+- OU=Administracion: Usuarios estándar de oficina sujetos a políticas restrictivas.
+- OU=Equipos: Contenedor ordenado donde se registran las cuentas de máquina WIN-CLI01 y SRV-LINUX01.
+
+GRUPOS DE SEGURIDAD GLOBALES:
+- GRP_TI (en OU=TI): Acceso administrativo, Escritorio Remoto (RDP), SSH, Samba y FTP.
+- GRP_LinuxAdmins (en OU=TI): Autorizado para ejecutar comandos con privilegios "sudo" en Linux.
+- GRP_Desarrollo (en OU=Desarrollo): Autorizado para acceder a Linux (SSH), Samba y FTP.
+- GRP_Administracion (en OU=Administracion): Sujeto a la GPO restrictiva y BLOQUEADO en SSH, RDP, Samba y FTP (sirve para demostrar pruebas negativas de seguridad).
+
+LOS 5 USUARIOS DEL EQUIPO (contraseña de laboratorio: Redes2026!):
+- joao.admin (OU=TI | GRP_TI, GRP_LinuxAdmins): Administración y sudo en Linux.
+- antonio.ti (OU=TI | GRP_TI): Prueba de Escritorio Remoto (RDP) hacia WIN-CLI01.
+- josh.user (OU=Administracion | GRP_Administracion): Login Windows, demostración de bloqueo por GPO y prueba negativa (acceso denegado) en Linux, Samba y FTP.
+- rodri.dev (OU=Desarrollo | GRP_Desarrollo): Inicio de sesión AD en Linux por consola y SSH.
+- leo.dev (OU=Desarrollo | GRP_Desarrollo): Pruebas de carpeta compartida Samba y transferencia FTP autenticados con AD desde WIN-CLI01.
+
+--------------------------------------------------------------------------------
+4. ¿CÓMO FUNCIONA EL FLUJO COMPLETO? (DNS -> KERBEROS -> AD -> SERVICIOS)
+--------------------------------------------------------------------------------
+Todo en la red sigue una cadena lógica de 4 eslabones:
+1. RESOLUCIÓN DE NOMBRES (DNS en DC01): Cuando WIN-CLI01 o SRV-LINUX01 busca "redes2.local", "dc01.redes2.local" o "srv-linux01.redes2.local", pregunta a 192.168.50.10. DNS responde con registros A (nombre -> IP), PTR en la zona inversa 50.168.192.in-addr.arpa (IP -> nombre) y registros SRV (_ldap._tcp.redes2.local) para ubicar servicios de Active Directory. Si DNS falla, nada funciona.
+2. AUTENTICACIÓN CENTRALIZADA (Kerberos + AD DS): Cuando un usuario mete su usuario y contraseña (en Windows, SSH, Samba o FTP), el sistema solicita un ticket criptográfico al KDC de DC01 sin exponer la contraseña en texto plano.
+3. AUTORIZACIÓN POR GRUPOS (Principio de Mínimo Privilegio):
+   - En Windows: Las GPOs se aplican por OU (josh.user en OU=Administracion queda bloqueado del Panel de Control) y RDP se restringe al grupo GRP_TI (antonio.ti entra; josh.user no).
+   - En Linux: SSSD aplica "realm permit -g GRP_TI GRP_Desarrollo". Por eso rodri.dev y leo.dev entran sin problema a SSH y FTP, mientras que josh.user es rechazado automáticamente por PAM/SSSD.
+   - En Samba: Winbind valida credenciales contra AD (security = ads) y la directiva "valid users = @GRP_Desarrollo, @GRP_TI" permite escribir a leo.dev y devuelve NT_STATUS_ACCESS_DENIED a josh.user.
+4. CONSUMO INTEROPERABLE DE SERVICIOS: Desde Windows 10 Pro (WIN-CLI01), los usuarios abren el portal web en Edge (Nginx), montan la carpeta de Linux como unidad Z: en Windows (Samba) y suben archivos a su home de Linux por FTP (vsftpd).
+
+--------------------------------------------------------------------------------
+5. LOS 5 MÓDULOS IMPLEMENTADOS POR EL EQUIPO
+--------------------------------------------------------------------------------
+MÓDULO 1 — JOAO: Windows Server 2025 & Active Directory (DC01) [10% rúbrica]
+Instaló Windows Server 2025 Standard, asignó IP estática 192.168.50.10, promovió el bosque y dominio "redes2.local" con AD DS y DNS, creó la zona DNS inversa 50.168.192.in-addr.arpa, habilitó ICMPv4 (ping) en el firewall y ejecutó el script PowerShell (scripts/01-setup-ad-structure.ps1) para crear las 5 OUs, 4 grupos y 5 usuarios. Verificó que ADWS, DNS, Kdc y Netlogon corran en estado Running.
+
+MÓDULO 2 — JOSH: Cliente Windows y 2 Servicios Administrativos (WIN-CLI01) [20% rúbrica]
+Instaló Windows 10 Pro, configuró IP 192.168.50.20 y DNS exclusivo 192.168.50.10, unió el equipo al dominio "redes2.local", verificó login con "josh.user" (whoami -> redes2\josh.user) y movió el objeto WIN-CLI01 a OU=Equipos. Implementó 2 servicios:
+- Servicio Windows 1 (GPO): Creó "GPO_Restriccion_Admin" vinculada a OU=Administracion habilitando "Prohibit access to Control Panel and PC settings". Al correr gpupdate /force y gpresult /r con josh.user, Windows bloquea el Panel de Control y Configuración.
+- Servicio Windows 2 (RDP): Habilitó Escritorio Remoto con NLA, autorizó al grupo "REDES2\GRP_TI" y abrió el firewall (puerto TCP 3389). Se probó conectándose desde DC01 con mstsc hacia win-cli01.redes2.local usando "REDES2\antonio.ti".
+
+MÓDULO 3 — RODRI: Integración de Linux a Active Directory (SRV-LINUX01 Parte 1) [Parte 1 del 30% Linux]
+Instaló Ubuntu Server 26.04.1 LTS, configuró hostname FQDN "srv-linux01.redes2.local", Netplan con IP 192.168.50.30/24 y "use-dns: false" en NAT, sincronizó la hora con chrony apuntando a DC01, y unió Linux al dominio en OU=Equipos usando "realm join --membership-software=samba". Configuró SSSD (use_fully_qualified_names = False), creación automática de directorios personales (pam-auth-update --enable mkhomedir), privilegios sudo para GRP_LinuxAdmins y control de acceso "realm deny --all" + "realm permit -g GRP_TI GRP_Desarrollo". Comprobó id, kinit/klist, SSH positivo con rodri.dev y SSH negativo (rechazado) con josh.user.
+
+MÓDULO 4 — LEO: 3 Servicios de Red en Linux (SRV-LINUX01 Parte 2) [Parte 2 del 30% Linux]
+Sobre el Ubuntu ya unido a AD por Rodri, desplegó, configuró y probó 3 servicios de red interoperables sin romper SSSD:
+1. Servidor Web Nginx (Puerto 80): Instaló nginx 1.28.3 y publicó un portal HTML5 institucional autocontenido (configs/04-linux-servicios/index.html) accesible desde Edge en WIN-CLI01 mediante http://srv-linux01.redes2.local (HTTP 200 OK). Valida además la resolución DNS entre Windows y Linux.
+2. Servidor de Archivos Samba integrado con AD (Puertos 139/445): Instaló samba 4.23.6 y winbind manteniendo "sss" intacto en /etc/nsswitch.conf. Creó /srv/samba/compartido con propietario root:GRP_Desarrollo y permisos setgid 2775. Configuró /etc/samba/smb.conf con "security = ads", "realm = REDES2.LOCAL", "valid users = @GRP_Desarrollo, @GRP_TI" y "force group = GRP_Desarrollo". Validó con testparm -s (ROLE_DOMAIN_MEMBER), wbinfo -t (trust secret OK), prueba positiva con leo.dev desde el Explorador de Windows (\\srv-linux01.redes2.local\compartido) creando prueba-windows.txt que hereda propietario leo.dev:grp_desarrollo, y prueba negativa con josh.user (NT_STATUS_ACCESS_DENIED).
+3. Servidor FTP vsftpd autenticado con AD vía PAM/SSSD (Puerto 21 + Pasivo 40000-40100): Instaló vsftpd 3.0.5 con acceso anónimo deshabilitado (anonymous_enable=NO), usuarios locales habilitados (local_enable=YES), escritura permitida (write_enable=YES) y aislamiento chroot (chroot_local_user=YES, allow_writeable_chroot=YES). Al delegar autenticación a PAM/SSSD, leo.dev inicia sesión con su contraseña de Windows (230 Login successful.), queda confinado en su directorio raíz "/" (/home/leo.dev@redes2.local), sube archivos con put (226 Transfer complete.) y los lista con ls; mientras que josh.user es rechazado automáticamente con "530 Login incorrect.".
+Además verificó todos los puertos activos con "ss -tulpn" (21, 22, 80, 139, 445 en LISTEN) y confirmó que los 7 servicios (nginx, smbd, nmbd, winbind, vsftpd, sssd, ssh) quedaron en estado active.
+
+MÓDULO 5 — ANTONIO: Arquitectura, Pruebas End-to-End 100% Offline y Documentación APA 7
+Diseñó el diagrama de red (diagrama-red-redes2.png), redactó la estructura documental APA 7, desconectó el Adaptador 2 (NAT) en las 3 VMs y ejecutó las 10 pruebas end-to-end 100% offline:
+1) Ping ICMP sin pérdida (0% loss, <1 ms).
+2) DNS directo (dc01 y srv-linux01 resuelven .10 y .30).
+3) DNS inverso (.10 y .30 resuelven a sus FQDNs).
+4) Login AD en WIN-CLI01 (redes2\josh.user).
+5) GPO bloqueando Panel de Control/Configuración a josh.user.
+6) RDP desde DC01 hacia WIN-CLI01 con REDES2\antonio.ti.
+7) Login SSH a Linux con rodri.dev (exitoso) y rechazo a josh.user.
+8) Portal web Nginx desde Edge en WIN-CLI01.
+9) Montaje de Samba Z: en WIN-CLI01 con REDES2\leo.dev.
+10) Conexión FTP desde WIN-CLI01 con leo.dev, subida put y ls.
+Tras aprobar 10/10 offline, guardó el Snapshot final "05-DEMO-FINAL" en las 3 VMs.
+
+--------------------------------------------------------------------------------
+6. PROBLEMAS REALES ENFRENTADOS Y SOLUCIONES APLICADAS (NIVEL INGENIERÍA)
+--------------------------------------------------------------------------------
+Estos son casos reales que resolvimos durante la práctica (excelentes para explicar en el video y responder al docente):
+- Firmware EFI en VirtualBox: Tanto DC01 como WIN-CLI01 se congelaban en pantalla negra con EFI; se resolvió cambiando el firmware a BIOS estándar y TPM en None.
+- Error "Message stream modified" en adcli join contra Windows Server 2025: Se solucionó uniendo Ubuntu con "realm join --membership-software=samba", lo que además dejó listo /etc/krb5.keytab para Samba.
+- "SSSD is offline" por IP NAT contaminando el DNS de DC01: DC01 había registrado su IP NAT (10.0.3.15) en DNS; se eliminaron los registros A/AAAA de NAT y se deshabilitó el registro DNS en esa interfaz.
+- Bloqueo de "apt-get update" en Ubuntu al instalar Nginx/Samba/vsftpd: Como DC01 no tiene salida a internet, se aplicó un enrutamiento DNS temporal en memoria con "resolvectl" (8.8.8.8 solo en NAT para dominios externos, manteniendo redes2.local en 192.168.50.10) y al terminar se revirtió con "resolvectl revert" + "netplan apply".
+- Error "500 OOPS: cannot change directory:/home/leo.dev@redes2.local" en FTP: vsftpd no ejecuta pam_open_session por defecto para disparar pam_mkhomedir en cuentas AD sin sesión SSH previa; se solucionó inicializando el home con "sudo mkhomedir_helper leo.dev".
+- Error "425 Failed to establish connection" al hacer put desde ftp.exe de Windows: El cliente ftp.exe de Windows opera en modo activo (PORT) y Windows Defender Firewall bloqueaba el canal de datos entrante; se autorizó ftp.exe en el firewall con credenciales de Administrator.
+- Error Win32 1455 (memoria virtual insuficiente) al correr las 3 VMs juntas: Se ajustó la RAM de DC01 y WIN-CLI01 a 2560 MB en VirtualBox, logrando estabilidad total con las 3 VMs encendidas.
+- "System error 53" en Samba cuando Ubuntu arrancaba antes que DC01: winbind no encontraba el dominio al iniciar antes que el controlador de dominio; se estableció la regla de encender siempre DC01 primero (~60 s) y, si ocurre, reiniciar "winbind smbd nmbd".
+- "System error 86" en "net use": Ocurría al omitir el prefijo de dominio en /user:leo.dev; se corrigió usando siempre "/user:REDES2\leo.dev" con la contraseña antes del modificador /user:.
+
+--------------------------------------------------------------------------------
+7. MAPA DE IMÁGENES / EVIDENCIAS DEL REPOSITORIO (PARA CONECTAR EN NOTEBOOKLM)
+--------------------------------------------------------------------------------
+Si se suben las imágenes de la carpeta evidencias/ a NotebookLM junto con este archivo, cada grupo corresponde a lo siguiente:
+
+- evidencias/05-pruebas/diagrama-red-redes2.png:
+  Diagrama completo de arquitectura de red mostrando la red interna intnet-redes2 (192.168.50.0/24), los 3 nodos (DC01 .10, WIN-CLI01 .20, SRV-LINUX01 .30) y los flujos DNS, Kerberos, GPO, RDP, HTTP, SMB, FTP y SSH.
+
+- evidencias/01-ad/ (Joao — Active Directory):
+  * 01-hostname-ip.png: Hostname DC01 e IP estática 192.168.50.10.
+  * 02-instalacion-adds.png y 03-promocion-dc.png: Roles AD DS/DNS instalados y bosque redes2.local promovido.
+  * 04-dns-zonas.png: Zonas DNS directa (redes2.local) e inversa (50.168.192.in-addr.arpa).
+  * 05-ad-ous-usuarios.png: Árbol OU=Empresa con TI, Desarrollo, Administracion, Equipos, 4 grupos y 5 usuarios.
+  * 06-verificacion-ad.png: Servicios ADWS, DNS, Kdc y Netlogon en Running + nslookup.
+
+- evidencias/02-win-client/ (Josh — Cliente Windows):
+  * 01-red-dns-wincli.png y 02-union-dominio.png: IP 192.168.50.20, DNS 192.168.50.10 y bienvenida al dominio redes2.local.
+  * 03-login-ad-whoami.png y 03b-wincli-ou-equipos.png: Sesión de redes2\josh.user y objeto WIN-CLI01 en OU=Equipos.
+  * 04a/04b/05a/05b-gpo-*.png: GPO_Restriccion_Admin vinculada a OU=Administracion, gpresult /r y mensaje de bloqueo del Panel de Control.
+  * 06a/06b/06c/07-rdp-*.png: RDP habilitado para REDES2\GRP_TI, firewall abierto y sesión remota activa de redes2\antonio.ti desde DC01.
+
+- evidencias/03-linux-ad/ (Rodri — Linux integrado a AD):
+  * 01-hostname-netplan-ip.png y 02-dns-ntp.png: Hostname srv-linux01.redes2.local, Netplan 192.168.50.30, dig y chrony sincronizado.
+  * 03-realm-discover-join.png y 04-sssd-conf.png: realm discover/list con grupos permitidos y sssd.conf activo.
+  * 05-id-kerberos.png, 06-login-ssh-ad.png y 07-ad-computer-object.png: Resolución id/klist, SSH permitido para rodri.dev y denegado para josh.user, y objeto SRV-LINUX01 en AD.
+
+- evidencias/04-linux-servicios/ (Leo — 3 Servicios en Linux):
+  * 01-nginx-status.png y 02-nginx-prueba-win.png: Servicio Nginx 1.28.3 activo (HTTP 200 OK) y portal institucional abierto en Edge desde WIN-CLI01 en http://srv-linux01.redes2.local.
+  * 03-samba-config.png y 04-samba-prueba-win.png: testparm -s (security = ADS), wbinfo -t exitoso y carpeta \\srv-linux01.redes2.local\compartido abierta en Explorador de Windows con prueba-windows.txt.
+  * 05-vsftpd-config.png y 06-vsftpd-prueba-win.png: vsftpd.conf activo (incluyendo log de pam_sss rechazando a josh.user) y sesión FTP en CMD desde WIN-CLI01 con leo.dev subiendo prueba-ftp.txt (226 Transfer complete.).
+  * 07-puertos-servicios.png: ss -tulpn mostrando puertos 21, 22, 80, 139 y 445 en LISTEN, 7 servicios active e identidades AD intactas.
+
+- evidencias/05-pruebas/ (Antonio — Validación 100% Offline):
+  * 01-icmp-conectividad.png hasta 10-linux-vsftpd-ftp.png: Comprobación integral de las 10 pruebas con el Adaptador 2 (NAT) desconectado.
+  * 11-snapshots-demo-final.png: Las 3 VMs con el snapshot final 05-DEMO-FINAL listo para la presentación.
+
+--------------------------------------------------------------------------------
+8. RESUMEN RÁPIDO PARA PREGUNTAS DEL DOCENTE (CLAVES QUE DEBE EXPLICAR EL VIDEO)
+--------------------------------------------------------------------------------
+- ¿Por qué funciona sin internet? Porque usamos una Red Interna privada (intnet-redes2) y DC01 provee su propio DNS autoritativo para redes2.local; el Adaptador NAT solo se usó para instalar paquetes y luego se desconectó.
+- ¿Por qué es tan importante la hora? Porque Kerberos valida marcas de tiempo en sus tickets y rechaza autenticaciones si hay más de 5 minutos de diferencia.
+- ¿Cómo conviven SSSD y Winbind en Linux sin romperse? SSSD se mantiene primero en /etc/nsswitch.conf para identidades, Kerberos, SSH y PAM/FTP (realm permit), mientras Winbind maneja el canal seguro RPC/SMB para Samba con security = ads.
+- ¿Cómo se demuestra la seguridad real y no solo que "todo abre"? Con pruebas negativas: josh.user (OU=Administracion) tiene bloqueado el Panel de Control por GPO, no puede entrar por RDP (no es de GRP_TI), es rechazado por SSH (realm permit), es rechazado en Samba (NT_STATUS_ACCESS_DENIED) y es rechazado en FTP (530 Login incorrect).
+================================================================================
